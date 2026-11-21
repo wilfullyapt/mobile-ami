@@ -58,6 +58,29 @@ def cmd_install(args, paths: AmiPaths) -> None:
     print(f"Installed: {name}")
 
 
+def cmd_neighbors(args, paths: AmiPaths) -> None:
+    """Announce + list AMI-family neighbors (local mesh / directory)."""
+    import os
+    import uuid
+    from core.neighbors import InMemoryMeshBus, InternetDirectory, LocalMeshFabric, MeshClient
+
+    bus = InMemoryMeshBus()
+    peer_id = getattr(args, "peer_id", None) or f"amini-{uuid.uuid4().hex[:8]}"
+    name = getattr(args, "name", None) or "mobile-ami"
+    fabric = LocalMeshFabric(peer_id=peer_id, display_name=name, bus=bus)
+    url = getattr(args, "directory", None) or os.environ.get("AMI_DIRECTORY_URL", "")
+    token = os.environ.get("AMI_NEIGHBORS_TOKEN") or None
+    directory = InternetDirectory(base_url=url or None, token=token)
+    client = MeshClient(fabric=fabric, directory=directory)
+    client.announce()
+    peers = client.sync()
+    st = client.status()
+    print(f"self: {st['display_name']} ({st['peer_id']})")
+    print(f"local={st['local_count']} internet={st['internet_count']} directory={st['internet_directory']}")
+    for p in peers:
+        print(f"  [{p.kind.value}] {p.display_name} id={p.peer_id} caps={','.join(p.capabilities)}")
+
+
 def cmd_list(args, paths: AmiPaths) -> None:
     # Built-in agents are always present
     builtins = ["qa", "block_timer"]
@@ -196,6 +219,16 @@ def _build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("test", help="Run tests")
     p.add_argument("agent", nargs="?", help="Agent name to test (omit for full project suite)")
 
+    # neighbors (AMI-family mesh)
+    p_neighbors = sub.add_parser("neighbors", help="AMI-family mesh neighbors status")
+    p_neighbors.add_argument("--name", default="mobile-ami", help="Display name on the mesh")
+    p_neighbors.add_argument("--peer-id", default="", dest="peer_id", help="Stable peer id")
+    p_neighbors.add_argument(
+        "--directory",
+        default="",
+        help="Internet directory base URL (or AMI_DIRECTORY_URL)",
+    )
+
     return parser
 
 
@@ -213,6 +246,7 @@ def main() -> None:
         "remove": cmd_remove,
         "update": cmd_update,
         "test": cmd_test,
+        "neighbors": cmd_neighbors,
     }
 
     if args.command == "models":
